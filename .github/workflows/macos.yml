@@ -239,6 +239,9 @@ jobs:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
           # the shared rate limit (HTTP 403).
           GITHUB_TOKEN: ${{ github.token }}
+          # Fork CI: the proprietary keyboard MCU firmware is not available on hosted runners; build with the
+          # empty stub (same as scripts/package.sh sets for clean OSS CI).
+          UNIXNU_ALLOW_MISSING_FIRMWARE: "1"
         run: |
           args=()
           if [ -n "$UNIXNU_CI_OS" ]; then args+=(--os "$UNIXNU_CI_OS"); fi
