@@ -79,3 +79,4 @@ arch:../../../patches/xnu-12377/darwin26-shared-region.patch
 ../xnu-12377/macos-bt-h4-prestop-pac-guard.patch
 ../xnu-12377/macos-materialize-library-apple.patch
 ../xnu-12377/macos-console-redirect.patch
+../xnu-12377/macos-console-switch-after-lockdown.patch

@@ -1,0 +1,21 @@
+A display driver hands the console's video to the compositor after lockdown: PE_initialize_console(nullptr,
+kPEDisableScreen) switches the console to serial, writing cons_ops_index. On arm64 that variable is
+SECURITY_READ_ONLY_LATE in __DATA_CONST, read-only once arm_vm_prot_finalize has run, so the write faults and
+panics the kernel. Keep it writable on the DEVELOPMENT/DEBUG arm64 kernel, as x86_64 already does.
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -134,8 +134,14 @@
+ #if __x86_64__
+ uint32_t cons_ops_index = VC_CONS_OPS;
+ #else
++#if DEVELOPMENT || DEBUG
++/* A display driver hands the console to serial after lockdown (PE_initialize_console, kPEDisableScreen), which
++ * writes cons_ops_index: keep it writable on the arm64 DEVELOPMENT/DEBUG kernel, as it is on x86_64. */
++uint32_t cons_ops_index = VC_CONS_OPS;
++#else
+ SECURITY_READ_ONLY_LATE(uint32_t) cons_ops_index = VC_CONS_OPS;
+ #endif
++#endif
+ 
+ /* vc-text=1 (pe_init.c): also write each console character to the other console. */
+ extern bool console_mirror;
