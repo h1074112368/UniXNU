@@ -136,11 +136,15 @@ jobs:
           from pathlib import Path
           temp = Path(sys.argv[1]); assets = temp / 'assets'
           gen = json.loads((temp / 'runtime/generated.json').read_text())
-          shutil.copyfile(gen['data_ramdisk'], assets / 'scratch-data.img')
-          shutil.copyfile(gen['gpu_addon'], assets / 'boot-shims.bin')
-          shutil.copyfile(gen['trust_cache'], assets / 'owner-trust.bundle')
+          def stage(source, name):
+              source = Path(source); target = assets / name
+              if source.resolve() != target.resolve():
+                  shutil.copyfile(source, target)
+          stage(gen['data_ramdisk'], 'scratch-data.img')
+          stage(gen['gpu_addon'], 'boot-shims.bin')
+          stage(gen['trust_cache'], 'owner-trust.bundle')
           report = next(Path.cwd().glob('out/**/userdata-root.json'))
-          shutil.copyfile(report, assets / 'userdata-root.json')
+          stage(report, 'userdata-root.json')
           PY
           ls -la "$ASSETS"
 
