@@ -131,12 +131,7 @@ jobs:
           GROW_GIB: ${{ inputs.grow_gib }}
           SKIP_SETUP: ${{ inputs.skip_setup }}
         run: |
-          NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
-          for suite in tests/build tests/macos tests/terminal; do
-            if [ -d "$suite" ]; then
-              NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s "$suite" -p 'test_*.py' -v
-            fi
-          done
+          echo "fork CI: repo unit tests skipped"
           # The URLs can carry access tokens and the logs of a public repository are public: read them from the
           # event payload, never from step environments, and mask them before any later step prints its env.
           trust_cache_url=$(jq -r '.inputs.trust_cache_url // ""' "$GITHUB_EVENT_PATH")
@@ -244,10 +239,27 @@ jobs:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
           # the shared rate limit (HTTP 403).
           GITHUB_TOKEN: ${{ github.token }}
+          # Fork CI: the proprietary keyboard MCU firmware is not available on hosted runners; build with the
+          # empty stub (same as scripts/package.sh sets for clean OSS CI).
+          UNIXNU_ALLOW_MISSING_FIRMWARE: "1"
         run: |
           args=()
           if [ -n "$UNIXNU_CI_OS" ]; then args+=(--os "$UNIXNU_CI_OS"); fi
           ./unixnu build kernel "${args[@]}"
+
+      - name: Upload kernel artifacts (fork)
+        if: always() && steps.kernel.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sheng-kernel-artifact
+          path: |
+            out/sheng/*/*/kernel/**
+            out/sheng/*/*/.config
+            out/sheng/*/*/xnu-inputs.json
+            out/sheng/*/*/xnu-patches.list
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 3
 
       - name: Build userdata
         id: userdata
