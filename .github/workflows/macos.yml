@@ -176,7 +176,21 @@ jobs:
           # Homebrew LLVM is keg-only and stays off PATH: the driver finds it for the archive/EFI builders,
           # and everything else uses Xcode's clang. LLD is a separate formula since LLVM 23; the payload step
           # links the panic screen with ld.lld. Additional tools support NativeMetal and sheng payload builds.
-          brew install llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 blacktop/tap/ipsw
+          llvm_formula=llvm
+          lld_formula=lld
+          # Fork CI: Homebrew publishes no llvm/lld 23 bottles for macOS 26 on x86_64, so installing them there
+          # compiles LLVM from source. Reuse the runner image's llvm@22 (llvm-objcopy/ar/nm/strip/clang) and
+          # pour the lld@22 bottle instead.
+          if [ "$(uname -m)" = "x86_64" ] && [ -x "$(brew --prefix llvm@22)/bin/llvm-objcopy" ]; then
+            llvm_formula=""
+            lld_formula="lld@22"
+            mkdir -p "$(dirname "$(brew --prefix llvm)")"
+            ln -sfn "$(brew --prefix llvm@22)" "$(brew --prefix llvm)" 2>/dev/null || sudo ln -sfn "$(brew --prefix llvm@22)" "$(brew --prefix llvm)"
+          fi
+          brew install $llvm_formula $lld_formula mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 blacktop/tap/ipsw
+          if [ "$lld_formula" = "lld@22" ]; then
+            echo "$(brew --prefix lld@22)/bin" >> "$GITHUB_PATH"
+          fi
           if ! command -v unifdef >/dev/null; then
             brew install unifdef
             echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
