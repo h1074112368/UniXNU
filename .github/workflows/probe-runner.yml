@@ -1,0 +1,16 @@
+name: probe runner tools
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    steps:
+      - name: Probe
+        run: |
+          uname -a
+          xcodebuild -version
+          ls /Applications | head -20
+          for t in llvm-objcopy llvm-nm llvm-ar llvm-strip llvm-objdump ld.lld clang; do printf '%s: ' "$t"; xcrun --find "$t" 2>&1 || true; done
+          ls /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin | grep -E '^llvm|^ld|objcopy' | head -30
+          command -v brew && brew config | head -15
+          brew info llvm 2>&1 | head -20
