@@ -176,21 +176,22 @@ jobs:
           # Homebrew LLVM is keg-only and stays off PATH: the driver finds it for the archive/EFI builders,
           # and everything else uses Xcode's clang. LLD is a separate formula since LLVM 23; the payload step
           # links the panic screen with ld.lld. Additional tools support NativeMetal and sheng payload builds.
-          llvm_formula=llvm
-          lld_formula=lld
-          # Fork CI: Homebrew publishes no llvm/lld 23 bottles for macOS 26 on x86_64, so installing them there
-          # compiles LLVM from source. Reuse the runner image's llvm@22 (llvm-objcopy/ar/nm/strip/clang) and
-          # pour the lld@22 bottle instead.
+          # Fork CI: Homebrew publishes no llvm/lld 23 bottles for macOS 26 on x86_64 (and upgrades of the
+          # image's formulae build from source there). On that runner reuse the image's llvm@22 for
+          # llvm-objcopy/ar/nm/strip and install only the small tools the kernel build needs.
           if [ "$(uname -m)" = "x86_64" ] && [ -x "$(brew --prefix llvm@22)/bin/llvm-objcopy" ]; then
-            llvm_formula=""
-            lld_formula="lld@22"
-            mkdir -p "$(dirname "$(brew --prefix llvm)")"
+            if ! command -v unifdef >/dev/null; then
+              brew install unifdef
+              echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+            fi
+            if [ -d "$(brew --prefix rustup)/bin" ]; then
+              echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
+            fi
+            # Do this after brew: an extra opt symlink to another formula's keg upsets brew's keg validation.
             ln -sfn "$(brew --prefix llvm@22)" "$(brew --prefix llvm)" 2>/dev/null || sudo ln -sfn "$(brew --prefix llvm@22)" "$(brew --prefix llvm)"
+            exit 0
           fi
-          brew install $llvm_formula $lld_formula mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 blacktop/tap/ipsw
-          if [ "$lld_formula" = "lld@22" ]; then
-            echo "$(brew --prefix lld@22)/bin" >> "$GITHUB_PATH"
-          fi
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 blacktop/tap/ipsw
           if ! command -v unifdef >/dev/null; then
             brew install unifdef
             echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
@@ -210,10 +211,14 @@ jobs:
           "$(brew --prefix llvm)/bin/clang" --version | head -n 1
           python3 --version
           missing=0
-          for tool in git make clang cmake ninja pkg-config bison unifdef ld.lld mformat mcopy dtc zstd ipsw xcodebuild; do
+          for tool in git make clang cmake ninja pkg-config unifdef xcodebuild; do
             path=$(command -v "$tool" || true)
             printf '%-10s %s\n' "$tool" "${path:-MISSING}"
             [ -n "$path" ] || missing=1
+          done
+          for tool in bison ld.lld mformat mcopy dtc zstd ipsw; do
+            path=$(command -v "$tool" || true)
+            printf '%-10s %s (optional)\n' "$tool" "${path:-MISSING}"
           done
           df -h "$GITHUB_WORKSPACE"
           exit "$missing"
