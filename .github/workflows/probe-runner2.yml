@@ -6,11 +6,12 @@ jobs:
     steps:
       - name: Probe2
         run: |
+          env | grep -iE 'brew|dry|^CI=|GITHUB_' | grep -v TOKEN | sort | head -30
           set -x
-          ls /usr/local/opt/llvm@22/bin/ld* 2>&1 || true
-          find /usr/local/Cellar /usr/local/opt /Applications/Xcode_26.6.app /Library/Developer -maxdepth 6 \( -name 'ld.lld' -o -name 'ld64.lld' -o -name 'lld' \) 2>/dev/null | head
-          brew info --json=v2 --formula lld@22 llvm@22 lld@20 2>&1 | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(f["name"], f["versions"]["stable"], "installed="+str(bool(f["installed"])), list((f.get("bottle") or {}).get("stable",{}).get("files",{}).keys())[:12]) for f in d["formulae"]]' || true
-          brew search lld 2>&1 | head -10
-          rustc --version || true
+          brew install lld@22
+          ls -la /usr/local/opt/lld@22/bin 2>&1 || true
+          ls -la /usr/local/opt | grep -i lld || true
+          which ld.lld || true
+          /usr/local/opt/lld@22/bin/ld.lld --version || true
       - name: Complete job
         run: echo done
