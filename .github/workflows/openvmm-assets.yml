@@ -1,0 +1,157 @@
+name: OpenVMM macOS assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_repository:
+        description: Device repository as owner/name
+        required: true
+        default: h1074112368/UniXNU-sheng
+      device_ref:
+        description: Device repository ref
+        required: true
+        default: openvmm-storage
+      os:
+        description: OS profile for unixnu commands
+        required: false
+        default: macos-27
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  assets:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Check out UniXNU
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Check out the device repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.device_repository }}
+          ref: ${{ inputs.device_ref }}
+          path: device
+          submodules: false
+          token: ${{ secrets.UNIXNU_DEVICE_TOKEN || github.token }}
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Install host tools
+        run: brew install blacktop/tap/ipsw lzfse
+
+      - name: Build the userdata root image from the IPSW
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          ./unixnu build userdata -D "$GITHUB_WORKSPACE/device" --os "${{ inputs.os }}"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Build Data seed, boot shims, owner trust and hash tables
+        env:
+          UNIXNU_DEVICE: ${{ github.workspace }}/device
+        run: |
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/assets"
+          mkdir -p "$ASSETS" "$RUNNER_TEMP/runtime"
+          ./unixnu ipsw fetch -D "$UNIXNU_DEVICE" --os "${{ inputs.os }}" \
+            StaticTrustCache Cryptex1,SystemTrustCache Cryptex1,AppTrustCache > "$RUNNER_TEMP/trust-paths.txt"
+          cat "$RUNNER_TEMP/trust-paths.txt"
+          OS_DMG=$(find out/ipsw -maxdepth 2 -type f -name '141-22233-*.dmg' ! -name '*.aea' | head -n 1)
+          echo "OS_DMG=$OS_DMG"
+          ls -la "$OS_DMG"
+          echo '{"name":"unixnu","password":"unixnu"}' | sudo "$(command -v python3)" \
+            scripts/make-macos-data-seed.py "$OS_DMG" "$ASSETS/scratch-data.img" \
+            --gib 8 --skip-setup --user-stdin --auto-login --volume-uuid 79157BD4-6A8C-45D6-A0EB-11FEA89BDE46
+          sudo chown "$(id -un):$(id -gn)" "$ASSETS/scratch-data.img"
+          ls -la "$ASSETS/scratch-data.img"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          temp = Path(sys.argv[1]); repo = Path.cwd(); device = repo / 'device'
+          report_path = next(repo.glob('out/**/userdata-root.json'))
+          report = json.loads(report_path.read_text())
+          image = report_path.with_name('userdata-root.img')
+          windows = {w['name']: w for w in report['windows']}
+          pins = {
+              'OS': '40d8282eb8650da9b4d7437a981764c48d47ee4bdc5b8b362248f25ecbce0e70',
+              'SystemOS': '14330ed990fe7022114b10718f4defe3049d49b6e5d52fd3ac71a487541cd1f3',
+              'App': '797bb1e07e354e80e75d3be2658d8f586b343dbdc05cb93cb880e772ab0d23d1',
+          }
+          assert set(windows) == set(pins), windows.keys()
+          with image.open('rb') as f:
+              for name, want in pins.items():
+                  w = windows[name]
+                  assert w['sha256'] == want, (name, w['sha256'])
+                  header = (device / 'scripts/policies/macos-27.3-26C5035r' / name / 'manifest.header.bin').read_bytes()
+                  assert len(header) == 544
+                  table = bytearray()
+                  f.seek(w['offset']); left = w['size']
+                  while left:
+                      chunk = f.read(min(4 << 20, left))
+                      assert len(chunk) and len(chunk) % 4096 == 0, (name, len(chunk))
+                      for at in range(0, len(chunk), 4096):
+                          table += hashlib.sha256(chunk[at:at + 4096]).digest()
+                      left -= len(chunk)
+                  digest = hashlib.sha256(table).digest()
+                  assert digest == header[88:120], (name, digest.hex(), header[88:120].hex())
+                  (temp / 'assets' / (name + '.vroot')).write_bytes(table)
+                  print(name, 'vroot', len(table), 'sha256', digest.hex())
+          trust = [str(Path(line.strip()).resolve()) for line in (temp / 'trust-paths.txt').read_text().splitlines() if Path(line.strip()).is_file()]
+          assert len(trust) == 3, trust
+          request = {
+              'tree': str(repo), 'device': str(device), 'output': str(temp / 'runtime'),
+              'data_ramdisk': str(temp / 'assets/scratch-data.img'), 'init_data': False,
+              'gpu_addon_enabled': False, 'gpu_addon': None, 'trust_cache': None, 'trust_modules': trust,
+              'target': 'macos27', 'build': '26C5035r', 'page_size': 4096, 'boot_shims': True,
+              'apple_auth_compat': False,
+          }
+          (temp / 'runtime-request.json').write_text(json.dumps(request, indent=2))
+          PY
+          python3 scripts/build-boot-runtime.py --request "$RUNNER_TEMP/runtime-request.json"
+          cat "$RUNNER_TEMP/runtime/generated.json"
+          cp "$RUNNER_TEMP/runtime/generated.json" "$ASSETS/generated.json"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, shutil, sys
+          from pathlib import Path
+          temp = Path(sys.argv[1]); assets = temp / 'assets'
+          gen = json.loads((temp / 'runtime/generated.json').read_text())
+          shutil.copyfile(gen['data_ramdisk'], assets / 'scratch-data.img')
+          shutil.copyfile(gen['gpu_addon'], assets / 'boot-shims.bin')
+          shutil.copyfile(gen['trust_cache'], assets / 'owner-trust.bundle')
+          report = next(Path.cwd().glob('out/**/userdata-root.json'))
+          shutil.copyfile(report, assets / 'userdata-root.json')
+          PY
+          ls -la "$ASSETS"
+
+      - name: Upload assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openvmm-assets
+          path: |
+            ${{ runner.temp }}/assets/scratch-data.img
+            ${{ runner.temp }}/assets/boot-shims.bin
+            ${{ runner.temp }}/assets/owner-trust.bundle
+            ${{ runner.temp }}/assets/OS.vroot
+            ${{ runner.temp }}/assets/SystemOS.vroot
+            ${{ runner.temp }}/assets/App.vroot
+            ${{ runner.temp }}/assets/userdata-root.json
+            ${{ runner.temp }}/assets/generated.json
+          if-no-files-found: error
+          retention-days: 3

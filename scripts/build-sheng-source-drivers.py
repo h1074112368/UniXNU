@@ -53,7 +53,7 @@ def compile_command(record, source, output, includes, extra):
         index += 1
     if not replaced:
         raise SystemExit('Kernel compilation record does not contain its source argument')
-    command += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter']
+    command += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-missing-designated-field-initializers']
     if source.suffix != '.c':
         command += ['-Wno-c99-designator', '-Wno-reorder-init-list',
                     '-Wno-deprecated-enum-enum-conversion', '-Wno-unnecessary-virtual-specifier']

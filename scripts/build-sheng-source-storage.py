@@ -233,8 +233,9 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     bsd_sources = {'BootWatchdogPolicy.c', 'BootDiagExport.c', 'WifiFirmware.c', 'BluetoothFirmware.c'}
     verified_root_dir = ROOT / 'kits/VerifiedRoot' if (ROOT / 'kits/VerifiedRoot/include').is_dir() else tree / 'kits/VerifiedRoot'
     virtio_block_dir = ROOT / 'drivers/VirtioMmioBlock' if (ROOT / 'drivers/VirtioMmioBlock').is_dir() else tree / 'drivers/VirtioMmioBlock'
+    sheng_ufs_dir = device / 'drivers/ShengUfs'
     includes = ['-I', str(out / 'headers/include'), '-I', str(verified_root_dir / 'include'),
-                '-I', str(virtio_block_dir), '-I', str(tree / '.cache/xnu-work/osfmk')]
+                '-I', str(virtio_block_dir), '-I', str(sheng_ufs_dir), '-I', str(tree / '.cache/xnu-work/osfmk')]
     flags = ['-DNATIVE_UFS_SOURCE_API=1', '-DNATIVE_VERIFIED_BLOCK=1',
              '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1', '-DNATIVE_VERIFIED_POLICY_HANDOFF=1']
     if os.environ.get('UNIXNU_XNU_TARGET') == 'macosx':
@@ -247,9 +248,11 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                        '#include <TargetConditionals.h>\n#undef TARGET_OS_OSX\n#define TARGET_OS_OSX 1\n')
         flags += ['-include', str(osx)]
     # The RAM disk carries the Data seed; like NativeUfs its class registers with the source storage classes.
-    ufs_source = device / 'drivers/ShengUfs/NativeUfs.cpp'
+    # OpenVMM root storage: the same SHNGROOT window and owner-policy machinery as NativeUfs,
+    # over the polled virtio-mmio block transport instead of the SM8550 UFS controller.
+    ufs_source = device / 'drivers/OpenVmmBlock/NativeOpenVmmBlock.cpp'
     if not ufs_source.is_file():
-        ufs_source = device_source('drivers/ShengUfs/NativeUfs.cpp', device, tree)
+        ufs_source = device_source('drivers/OpenVmmBlock/NativeOpenVmmBlock.cpp', device, tree)
     ram_source = ROOT / 'drivers/RamBlock/NativeRamBlock.cpp'
     if not ram_source.is_file():
         ram_source = device_source('drivers/RamBlock/NativeRamBlock.cpp', tree, ROOT)
@@ -296,7 +299,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
         if result.returncode:
             raise SystemExit(result.stdout[-6000:])
         target.check_object(output.read_bytes(), source.name)
-        if source.name in ('IOBlockStorageDevice.cpp', 'NativeUfs.cpp', 'NativeRamBlock.cpp'):
+        if source.name in ('IOBlockStorageDevice.cpp', 'NativeOpenVmmBlock.cpp', 'NativeRamBlock.cpp'):
             late = output.with_suffix('.late.o')
             subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func',
                             f'--globalize-symbol=__GLOBAL__sub_I_{source.name}', output, late], check=True)
