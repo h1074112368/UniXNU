@@ -7,17 +7,11 @@ jobs:
       - name: Probe2
         run: |
           set -x
-          sw_vers
-          ls -la /usr/local/opt | grep -i -E 'llvm|lld|zstd|openssl|bison|mtools|dtc|rust' || true
-          for p in llvm llvm@22 llvm@20 lld lld@22 mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 unifdef; do
-            echo "=== $p"; brew --prefix "$p" 2>&1 | head -2
+          ls /usr/local/opt/llvm@22/bin | grep -E 'lld|objcopy|ar$|ranlib|nm$|strip|otool|clang$|clang\+\+$' || true
+          ls /usr/local/opt/llvm@20/bin | grep -E 'lld|objcopy' || true
+          for p in llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 unifdef lzfse; do
+            echo "=== $p installed=$(brew list --versions $p 2>/dev/null | head -1)"
           done
-          ls /usr/local/opt/llvm@22/bin 2>/dev/null | head -40
-          ls /usr/local/opt/lld/bin 2>/dev/null || true
-          brew info --json=v2 llvm lld 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(f["name"], f["versions"], list(f.get("bottle",{}).get("stable",{}).get("files",{}).keys())) for f in d["formulae"]]'
-          brew list --versions | head -50
-          df -h "$GITHUB_WORKSPACE"
-          ls -la /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin | head -40
-          ls -la /Library/Developer/CommandLineTools/usr/bin 2>/dev/null | grep -E 'llvm|ld\.|objcopy' || true
+          brew info --json=v2 --formula llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 unifdef lzfse 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(f["name"], f["versions"]["stable"], "installed="+str(bool(f["installed"])), list((f.get("bottle") or {}).get("stable",{}).get("files",{}).keys())[:12]) for f in d["formulae"]]'
       - name: Complete job
         run: echo done
