@@ -1,0 +1,40 @@
+The kernel console's video is fixed at boot: PE_state sits in read-only data after lockdown, so a driver that
+moves the display to its own framebuffer afterwards (OpenVMM's reims scanout room, PE_set_console_video) could only
+write to the boot framebuffer. PE_current_console now reports a redirected video in a writable static instead.
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -578,9 +578,34 @@
+ 	}
+ }
+ 
++#if DEVELOPMENT || DEBUG
++/* A kernel driver may hand the console's video to another framebuffer after lockdown: PE_current_console then
++ * reports the console's geometry at that framebuffer's base. A null video returns to the boot console. */
++static PE_Video    pe_console_redirect;
++static boolean_t   pe_console_redirected;
++
++int
++PE_set_console_video(const PE_Video * info)
++{
++	if (info == NULL || info->v_baseAddr == 0) {
++		pe_console_redirected = FALSE;
++		return 0;
++	}
++	pe_console_redirect = *info;
++	pe_console_redirected = TRUE;
++	return 0;
++}
++#endif /* DEVELOPMENT || DEBUG */
++
+ int
+ PE_current_console(PE_Video * info)
+ {
++#if DEVELOPMENT || DEBUG
++	if (pe_console_redirected) {
++		*info = pe_console_redirect;
++		return 0;
++	}
++#endif /* DEVELOPMENT || DEBUG */
+ 	*info = PE_state.video;
+ 	return 0;
+ }
